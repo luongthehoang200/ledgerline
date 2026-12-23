@@ -1,0 +1,8 @@
+target/
+node_modules/
+.tools/
+# Built from dashboard/
+src/main/resources/static/
+.DS_Store
+.idea/
+.vscode/

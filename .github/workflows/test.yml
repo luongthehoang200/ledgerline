@@ -1,0 +1,26 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: make test
+      - run: make failure-test
+      - name: MCP server and dashboard build
+        run: |
+          make run > run.log 2>&1 &
+          timeout 180 sh -c 'until grep -q "Ready on" run.log; do sleep 1; done' || { cat run.log; exit 1; }
+          make mcp-test
