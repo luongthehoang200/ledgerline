@@ -54,10 +54,6 @@ make test           # 64 tests against a real PostgreSQL
 make failure-test   # about 40 seconds
 ```
 
-To let Claude Code pay, start the app, open this folder in Claude Code and accept
-the `ledgerline` MCP server from `.mcp.json`. It can check its budget, look up a
-payment and pay, and nothing else.
-
 ## How it works
 
 **A bank timeout is not a failure.** The customer may have been charged. So every bank
