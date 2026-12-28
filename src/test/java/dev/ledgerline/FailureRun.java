@@ -213,6 +213,7 @@ class FailureRun {
                 "--ledgerline.webhooks.backoff=300ms,500ms,1s,1s,2s,2s,3s",
                 "--ledgerline.resolver.interval=500ms",
                 "--ledgerline.resolver.min-age=1s",
+                "--ledgerline.resolver.retry-after=1s",
                 "--ledgerline.idempotency.take-over-after=3s",
                 "--ledgerline.fake-bank.max-delay=20ms");
         builder.environment().put("CLASSPATH", classpath());
