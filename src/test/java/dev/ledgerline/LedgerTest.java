@@ -114,18 +114,57 @@ class LedgerTest extends ApiTest {
     void reconciliationFindsEveryKindOfDifference() throws Exception {
         String changed = operationOf(paid(5000));
         String missing = operationOf(paid(5000));
-        assertThat(reconciliation.differences()).isEmpty();
+        assertThat(reconciliation.recentDifferences()).isEmpty();
         try {
             db.sql("UPDATE fake_bank.operations SET amount = 4500 WHERE reference = ?").param(changed).update();
             db.sql("UPDATE fake_bank.operations SET decline_code = 'lost' WHERE reference = ?").param(missing).update();
-            db.sql("INSERT INTO fake_bank.operations VALUES ('op_unknown', 'SALE', 100, 'pm_card_ok', NULL)").update();
-            assertThat(reconciliation.differences()).extracting(Reconciliation.Difference::reference)
+            db.sql("INSERT INTO fake_bank.operations (reference, kind, amount, payment_method) VALUES ('op_unknown', 'SALE', 100, 'pm_card_ok')").update();
+            assertThat(reconciliation.recentDifferences()).extracting(Reconciliation.Difference::reference)
                     .containsExactlyInAnyOrder(changed, missing, "op_unknown");
         } finally {
             db.sql("UPDATE fake_bank.operations SET amount = 5000 WHERE reference = ?").param(changed).update();
             db.sql("UPDATE fake_bank.operations SET decline_code = NULL WHERE reference = ?").param(missing).update();
             db.sql("DELETE FROM fake_bank.operations WHERE reference = 'op_unknown'").update();
         }
+    }
+
+    @Test
+    void reconciliationNoticesAMissingLedgerEntry() throws Exception {
+        paid(5000);
+        assertThat(reconciliation.recentDifferences()).isEmpty();
+        // As if a bug had settled a payment without recording it.
+        String id = operationOf(held());
+        db.sql("UPDATE bank_operations SET kind = 'SALE' WHERE id = ?").param(id).update();
+        db.sql("UPDATE fake_bank.operations SET kind = 'SALE' WHERE reference = ?").param(id).update();
+        try {
+            assertThat(reconciliation.recentDifferences()).singleElement()
+                    .satisfies(difference -> assertThat(difference.problem()).contains("ledger"));
+        } finally {
+            db.sql("UPDATE bank_operations SET kind = 'AUTHORIZE' WHERE id = ?").param(id).update();
+            db.sql("UPDATE fake_bank.operations SET kind = 'AUTHORIZE' WHERE reference = ?").param(id).update();
+        }
+    }
+
+    @Test
+    void answerThatArrivesDaysLaterIsStillCompared() throws Exception {
+        String id = create(5000);
+        confirm(id, "pm_card_reply_lost");
+        String reference = operationOf(id);
+        db.sql("UPDATE fake_bank.operations SET processed_at = now() - interval '5 days', amount = 4500 WHERE reference = ?")
+                .param(reference).update();
+        resolver.resolve(Duration.ZERO);
+        try {
+            assertThat(reconciliation.recentDifferences()).extracting(Reconciliation.Difference::reference)
+                    .containsExactly(reference);
+        } finally {
+            db.sql("UPDATE fake_bank.operations SET amount = 5000 WHERE reference = ?").param(reference).update();
+        }
+    }
+
+    private String held() throws Exception {
+        String id = create("MANUAL");
+        confirm(id, "pm_card_ok");
+        return id;
     }
 
     private Reply refund(String id, Long amount) throws Exception {

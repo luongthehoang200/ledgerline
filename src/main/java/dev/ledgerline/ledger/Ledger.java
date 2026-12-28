@@ -41,18 +41,8 @@ public class Ledger {
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public long balance(String merchantId) {
-        return total(merchant(merchantId));
-    }
-
-    /** What the bank should have collected for us, after refunds. */
-    @Transactional(propagation = Propagation.SUPPORTS)
-    public long collectedByBank() {
-        return -total(BANK);
-    }
-
-    private long total(String account) {
         return db.sql("SELECT coalesce(sum(amount), 0) FROM ledger_entries WHERE account = ?")
-                .param(account).query(Long.class).single();
+                .param(merchant(merchantId)).query(Long.class).single();
     }
 
     private void record(String kind, String intentId, Map<String, Long> entries) {

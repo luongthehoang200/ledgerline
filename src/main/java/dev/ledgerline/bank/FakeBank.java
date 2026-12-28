@@ -1,6 +1,8 @@
 package dev.ledgerline.bank;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,9 +46,10 @@ public class FakeBank implements Bank {
         if (card.equals("pm_card_reply_lost") && isNew) {
             throw new BankTimeoutException();
         }
-        return db.sql("SELECT decline_code FROM fake_bank.operations WHERE reference = ?")
+        return db.sql("SELECT decline_code, processed_at FROM fake_bank.operations WHERE reference = ?")
                 .param(request.reference())
-                .query((row, n) -> new Answer(row.getString("decline_code")))
+                .query((row, n) -> new Answer(row.getString("decline_code"),
+                        row.getTimestamp("processed_at").toInstant()))
                 .single();
     }
 
@@ -56,8 +59,11 @@ public class FakeBank implements Bank {
     }
 
     @Override
-    public List<StatementLine> statement() {
-        return db.sql("SELECT reference, kind, amount FROM fake_bank.operations WHERE decline_code IS NULL")
+    public List<StatementLine> statement(LocalDate day) {
+        return db.sql("""
+                SELECT reference, kind, amount FROM fake_bank.operations
+                WHERE decline_code IS NULL AND processed_at >= ? AND processed_at < ?""")
+                .params(day.atStartOfDay().atOffset(ZoneOffset.UTC), day.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC))
                 .query((row, n) -> new StatementLine(row.getString("reference"),
                         BankOperationKind.valueOf(row.getString("kind")), row.getLong("amount")))
                 .list();

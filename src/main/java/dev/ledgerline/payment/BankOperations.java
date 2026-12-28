@@ -5,6 +5,7 @@ import dev.ledgerline.bank.Bank;
 import dev.ledgerline.bank.Bank.BankTimeoutException;
 import dev.ledgerline.bank.BankOperationKind;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -53,8 +54,11 @@ class BankOperations {
 
     /** True only for the first caller, so one answer is never applied twice. */
     boolean settle(PendingOperation operation, Bank.Answer answer) {
-        return db.sql("UPDATE bank_operations SET outcome = ? WHERE id = ? AND outcome = 'PENDING'")
-                .params(answer.approved() ? "APPROVED" : "DECLINED", operation.request().reference())
+        return db.sql("""
+                UPDATE bank_operations SET outcome = ?, bank_processed_at = ?, settled_at = now()
+                WHERE id = ? AND outcome = 'PENDING'""")
+                .params(answer.approved() ? "APPROVED" : "DECLINED", answer.processedAt().atOffset(ZoneOffset.UTC),
+                        operation.request().reference())
                 .update() == 1;
     }
 
