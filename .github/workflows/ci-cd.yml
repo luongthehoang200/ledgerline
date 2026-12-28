@@ -1,7 +1,8 @@
 name: CI/CD
 on:
-  push:            # every branch, so a problem shows up before a pull request is opened
-  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read

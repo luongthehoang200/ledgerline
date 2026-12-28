@@ -80,8 +80,8 @@ another request to slip into.
 
 ## CI/CD
 
-Every push runs the tests, the failure test, and a check that starts the Docker image
-and pays through it with an AI agent's tools. On `main`, if all of them pass, the image is
+Every pull request runs the tests, the failure test, and a check that starts the Docker image
+and pays through it with an AI agent's tools. After merging to `main`, if all of them pass, the image is
 published to `ghcr.io/luongthehoang200/ledgerline`. It is not deployed anywhere.
 
 ## Known limits
