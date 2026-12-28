@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpServer;
 import dev.ledgerline.webhook.WebhookSender;
 import dev.ledgerline.webhook.WebhookSignature;
+import dev.ledgerline.webhook.Webhooks;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -12,13 +13,19 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class WebhookTest extends ApiTest {
     @Autowired WebhookSender sender;
+    @Autowired Webhooks webhooks;
+    @Autowired TransactionTemplate tx;
 
     record Received(String signature, String body) {}
 
@@ -36,6 +43,7 @@ class WebhookTest extends ApiTest {
             exchange.sendResponseHeaders(answer, -1);
             exchange.close();
         });
+        shopServer.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         shopServer.start();
         String url = "http://localhost:" + shopServer.getAddress().getPort() + "/hook";
         secret = post("/v1/webhook_endpoints", "{\"url\": \"" + url + "\"}").body().path("secret").asString();
@@ -49,8 +57,8 @@ class WebhookTest extends ApiTest {
     @Test
     void successIsSentOnceWithAValidSignature() throws Exception {
         String id = paid(5000);
-        sender.sendDue();
-        sender.sendDue();
+        sendDue();
+        sendDue();
 
         assertThat(received).hasSize(1);
         Received event = received.getFirst();
@@ -70,13 +78,13 @@ class WebhookTest extends ApiTest {
     void failedDeliveryWaitsThenTriesAgain() throws Exception {
         answer = 500;
         paid(5000);
-        sender.sendDue();
-        sender.sendDue();
+        sendDue();
+        sendDue();
         assertThat(received).as("the second try must wait").hasSize(1);
 
         answer = 200;
         skipTheWait();
-        sender.sendDue();
+        sendDue();
         assertThat(received).hasSize(2);
         assertThat(received.get(0).body()).isEqualTo(received.get(1).body());
         assertThat(delivery()).isEqualTo("DELIVERED");
@@ -87,7 +95,7 @@ class WebhookTest extends ApiTest {
         answer = 500;
         paid(5000);
         for (int i = 0; i < 10; i++) {
-            sender.sendDue();
+            sendDue();
             skipTheWait();
         }
         assertThat(received).hasSize(8);
@@ -96,7 +104,7 @@ class WebhookTest extends ApiTest {
         answer = 200;
         String eventId = get("/v1/events").body().path(0).path("id").asString();
         assertThat(post("/v1/events/" + eventId + "/replay", "").code()).isEqualTo(202);
-        sender.sendDue();
+        sendDue();
         assertThat(delivery()).isEqualTo("DELIVERED");
 
         newShop();
@@ -110,10 +118,70 @@ class WebhookTest extends ApiTest {
         confirm(id, "pm_card_ok");
         post("/v1/refunds", "{\"payment_intent\": \"" + id + "\"}");
         post("/" + create(5000) + "/cancel", "");
-        sender.sendDue();
+        sendDue();
         assertThat(received).extracting(event -> json.readTree(event.body()).path("type").asString())
                 .containsExactlyInAnyOrder("payment_intent.payment_failed", "payment_intent.succeeded",
                         "refund.succeeded", "payment_intent.canceled");
+    }
+
+    @Test
+    void slowShopDoesNotDelayOthers() throws Exception {
+        var release = new CountDownLatch(1);
+        shopServer.createContext("/slow", exchange -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        queueEvents(registerShop("/slow"), 200);
+        queueEvents(registerShop("/hook"), 1);
+
+        Instant start = Instant.now();
+        sender.startDue();
+        try {
+            while (received.isEmpty() && Instant.now().isBefore(start.plusSeconds(40))) {
+                Thread.sleep(5);
+            }
+            Duration waited = Duration.between(start, Instant.now());
+            assertThat(received).hasSize(1);
+            assertThat(waited).isLessThan(Duration.ofSeconds(2));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void replyThatNeverEndsIsGivenUpOn() throws Exception {
+        shopServer.createContext("/endless", exchange -> exchange.sendResponseHeaders(200, 0)); // body never comes
+        queueEvents(registerShop("/endless"), 1);
+        Instant start = Instant.now();
+        sendDue();
+        assertThat(Duration.between(start, Instant.now())).isBetween(Duration.ofSeconds(4), Duration.ofSeconds(9));
+        assertThat(db.sql("SELECT last_result FROM webhook_deliveries WHERE last_result = 'TimeoutException'")
+                .query(String.class).list()).isNotEmpty();
+    }
+
+    /** Sends everything that is due and waits until it is done. */
+    private void sendDue() throws Exception {
+        for (Future<?> shop : sender.startDue()) {
+            shop.get();
+        }
+    }
+
+    /** Returns the new shop's id. */
+    private String registerShop(String path) {
+        String shop = merchants.create("Shop", Ids.next("sk_test"));
+        db.sql("INSERT INTO webhook_endpoints (id, merchant_id, url, secret) VALUES (?, ?, ?, 'whsec')")
+                .params(Ids.next("we"), shop, "http://localhost:" + shopServer.getAddress().getPort() + path).update();
+        return shop;
+    }
+
+    private void queueEvents(String shop, int count) {
+        for (int i = 0; i < count; i++) {
+            tx.executeWithoutResult(status -> webhooks.emit(shop, "test", "hello"));
+        }
     }
 
     private void skipTheWait() {
