@@ -93,6 +93,6 @@ class DemoController {
 
     @GetMapping("/reconciliation")
     List<Reconciliation.Difference> reconciliation() {
-        return reconciliation.differences();
+        return reconciliation.recentDifferences();
     }
 }
