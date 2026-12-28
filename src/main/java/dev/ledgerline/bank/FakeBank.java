@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
  * pm_card_insufficient_funds  declined
  * pm_card_reply_lost          the bank does it, but the first reply never reaches us
  * pm_card_request_lost        the first request never reaches the bank
+ * pm_card_never_answers       no request for this card ever gets an answer
  * pm_card_refund_fails        payments are approved, refunds are declined
  * </pre>
  */
@@ -32,6 +33,9 @@ public class FakeBank implements Bank {
     public Answer execute(Request request) throws BankTimeoutException {
         String card = request.paymentMethod();
         think();
+        if (card.equals("pm_card_never_answers")) {
+            throw new BankTimeoutException();
+        }
         if (card.equals("pm_card_request_lost") && firstTimeDropped(request.reference())) {
             throw new BankTimeoutException();
         }

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -19,13 +20,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 class BankOperations {
     private static final Logger log = LoggerFactory.getLogger(BankOperations.class);
+    private static final Duration MAX_WAIT = Duration.ofHours(1);
 
     private final JdbcClient db;
     private final Bank bank;
+    private final Duration retryAfter;
 
-    BankOperations(JdbcClient db, Bank bank) {
+    BankOperations(JdbcClient db, Bank bank, @Value("${ledgerline.resolver.retry-after}") Duration retryAfter) {
         this.db = db;
         this.bank = bank;
+        this.retryAfter = retryAfter;
     }
 
     /** The refund id is null unless this operation is a refund. */
@@ -58,13 +62,26 @@ class BankOperations {
                 .update() == 1;
     }
 
-    List<PendingOperation> pending(Duration minAge) {
+    /**
+     * Takes unanswered operations that are due, and schedules the next retry of
+     * each: 10 seconds later, then 20, 40 and so on, up to an hour. Old stuck ones
+     * therefore step aside for newer ones, and SKIP LOCKED stops several copies of
+     * the app from asking about the same one.
+     */
+    List<PendingOperation> takeDue(Duration minAge, int limit) {
         return db.sql("""
-                SELECT o.*, i.currency, i.payment_method
-                FROM bank_operations o JOIN payment_intents i ON i.id = o.intent_id
-                WHERE o.outcome = 'PENDING' AND o.created_at <= now() - make_interval(secs => ?)
-                ORDER BY o.created_at LIMIT 100""")
-                .param(minAge.toMillis() / 1000.0)
+                WITH due AS MATERIALIZED (
+                    SELECT id FROM bank_operations
+                    WHERE outcome = 'PENDING' AND next_retry_at <= now()
+                      AND created_at <= now() - make_interval(secs => ?)
+                    ORDER BY next_retry_at LIMIT ? FOR UPDATE SKIP LOCKED)
+                UPDATE bank_operations o
+                SET retries = o.retries + 1,
+                    next_retry_at = now() + make_interval(secs => least(?, ? * 2 ^ least(o.retries, 20)))
+                FROM due, payment_intents i
+                WHERE o.id = due.id AND i.id = o.intent_id
+                RETURNING o.*, i.currency, i.payment_method""")
+                .params(minAge.toMillis() / 1000.0, limit, MAX_WAIT.toSeconds(), retryAfter.toMillis() / 1000.0)
                 .query((row, n) -> new PendingOperation(row.getString("intent_id"), row.getString("refund_id"),
                         new Bank.Request(row.getString("id"), BankOperationKind.valueOf(row.getString("kind")),
                                 row.getLong("amount"), row.getString("currency"), row.getString("payment_method"))))
