@@ -24,8 +24,8 @@ The examples use three people: **Ana** buys, **Ben** owns a bookshop, and
 | 7 | Failure test and reconciliation | Thousands of payments under failure, books balanced | Done |
 | 8 | Dashboard and demo | One page showing all of it | Done |
 
-Two things have not been tried yet: a real assistant buying something through MCP (so
-far a test program uses the same tools), and the GitHub Actions checks.
+One thing has not been tried yet: a real assistant buying something through MCP. So
+far a test program uses the same tools.
 
 ## What is current, and what we do with it
 

@@ -1,5 +1,7 @@
 # Ledgerline
 
+[![CI/CD](https://github.com/luongthehoang200/ledgerline/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/luongthehoang200/ledgerline/actions/workflows/ci-cd.yml)
+
 A small Stripe-inspired payments engine in Java, built to stay correct when things
 fail. AI agents can pay with it too, within limits their owner sets.
 
@@ -45,12 +47,18 @@ To check that the test can fail, I broke the code on purpose:
 
 ## Run it
 
-Needs Java 21 and Node 22 or newer, on an Apple Silicon Mac or x86-64 Linux. PostgreSQL is
+With Docker:
+
+```bash
+docker compose up --build   # then open http://localhost:8080
+```
+
+Without Docker, it needs Java 21 and Node 22 or newer, on an Apple Silicon Mac or x86-64 Linux. PostgreSQL is
 downloaded and started for you.
 
 ```bash
 make run            # then open http://localhost:8080
-make test           # 64 tests against a real PostgreSQL
+make test           # against a real PostgreSQL
 make failure-test   # about 40 seconds
 ```
 
@@ -69,6 +77,12 @@ are each a single SQL statement. There is no gap between checking and acting for
 another request to slip into.
 
 [The spec](docs/SPEC.md) explains each part, why it exists and what was left out.
+
+## CI/CD
+
+Every push runs the tests, the failure test, and a check that starts the Docker image
+and pays through it with an AI agent's tools. On `main`, if all of them pass, the image is
+published to `ghcr.io/luongthehoang200/ledgerline`. It is not deployed anywhere.
 
 ## Known limits
 
