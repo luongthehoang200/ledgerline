@@ -3,6 +3,7 @@ package dev.ledgerline.payment;
 import dev.ledgerline.payment.PaymentIntent.CaptureMethod;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,9 +46,15 @@ class PaymentStore {
                 .param(id).query(PaymentStore::intent).optional();
     }
 
-    List<PaymentIntent> latest(String merchantId) {
-        return db.sql("SELECT * FROM payment_intents WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 50")
-                .param(merchantId).query(PaymentStore::intent).list();
+    /** Newest first. Starts after the given payment, or at the newest if that is null. */
+    List<PaymentIntent> page(String merchantId, String startingAfter, int limit) {
+        return db.sql("""
+                SELECT * FROM payment_intents
+                WHERE merchant_id = :merchant AND (:after::text IS NULL OR (created_at, id) <
+                    (SELECT created_at, id FROM payment_intents WHERE id = :after))
+                ORDER BY created_at DESC, id DESC LIMIT :limit""")
+                .param("merchant", merchantId).param("after", startingAfter, Types.VARCHAR).param("limit", limit)
+                .query(PaymentStore::intent).list();
     }
 
     void update(String id, PaymentStatus status, String paymentMethod, String lastError, String agentTokenId) {

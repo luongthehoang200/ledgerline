@@ -64,8 +64,11 @@ public class PaymentService {
         return store.find(id).orElseThrow(() -> ApiException.notFound(id));
     }
 
-    public List<PaymentIntent> latest(String merchantId) {
-        return store.latest(merchantId);
+    public List<PaymentIntent> page(String merchantId, String startingAfter, int limit) {
+        if (startingAfter != null) {
+            get(merchantId, startingAfter); // 404 if it is not this shop's
+        }
+        return store.page(merchantId, startingAfter, limit);
     }
 
     public PaymentIntent confirm(String merchantId, String id, String paymentMethod) {

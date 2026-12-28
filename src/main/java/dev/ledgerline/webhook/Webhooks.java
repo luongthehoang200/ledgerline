@@ -2,6 +2,7 @@ package dev.ledgerline.webhook;
 
 import dev.ledgerline.Ids;
 import dev.ledgerline.api.ApiException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -55,14 +56,25 @@ public class Webhooks {
         return endpoint;
     }
 
-    /** One line per event and endpoint. Delivery is null if the shop had no endpoint at the time. */
-    public List<EventSummary> latest(String merchantId) {
+    /**
+     * One line per event and endpoint, newest first. The limit counts events, not
+     * lines. Delivery is null if the shop had no endpoint at the time.
+     */
+    public List<EventSummary> page(String merchantId, String startingAfter, int limit) {
+        if (startingAfter != null && db.sql("SELECT id FROM events WHERE id = ? AND merchant_id = ?")
+                .params(startingAfter, merchantId).query(String.class).optional().isEmpty()) {
+            throw ApiException.notFound(startingAfter);
+        }
         return db.sql("""
                 SELECT e.id, e.type, e.created_at, d.status AS delivery,
                        coalesce(d.attempts, 0) AS attempts, d.last_result
-                FROM events e LEFT JOIN webhook_deliveries d ON d.event_id = e.id
-                WHERE e.merchant_id = ? ORDER BY e.created_at DESC LIMIT 50""")
-                .param(merchantId)
+                FROM (SELECT * FROM events
+                      WHERE merchant_id = :merchant AND (:after::text IS NULL OR (created_at, id) <
+                          (SELECT created_at, id FROM events WHERE id = :after))
+                      ORDER BY created_at DESC, id DESC LIMIT :limit) e
+                LEFT JOIN webhook_deliveries d ON d.event_id = e.id
+                ORDER BY e.created_at DESC, e.id DESC, d.id""")
+                .param("merchant", merchantId).param("after", startingAfter, Types.VARCHAR).param("limit", limit)
                 .query((row, n) -> new EventSummary(row.getString("id"), row.getString("type"),
                         row.getTimestamp("created_at").toInstant(), row.getString("delivery"),
                         row.getInt("attempts"), row.getString("last_result")))
