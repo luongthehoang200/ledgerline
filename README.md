@@ -7,7 +7,7 @@ fail. AI agents can pay with it too, within limits their owner sets.
 
 It uses a fake bank and fake test cards. No real money moves.
 
-![Dashboard](docs/dashboard.png)
+![Demo: a lost bank reply is resolved, 20 duplicate requests charge once, and a tricked AI agent is blocked](docs/demo.gif)
 
 ## What it does
 
