@@ -207,6 +207,7 @@ class FailureRun {
                 javaCommand(), LedgerlineApplication.class.getName(),
                 "--server.port=" + port,
                 "--server.address=127.0.0.1",
+                "--management.server.port=0",
                 "--spring.datasource.url=" + postgres.getJdbcUrl("postgres", "postgres"),
                 "--ledgerline.webhooks.allow-private=true",
                 "--ledgerline.webhooks.interval=200ms",

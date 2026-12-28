@@ -68,6 +68,10 @@ webhook event are saved together, so a crash cannot leave one without the others
 are each a single SQL statement. There is no gap between checking and acting for
 another request to slip into.
 
+**Problems are visible.** While the app runs, `curl localhost:8081/actuator/prometheus` shows
+how long payments and bank calls take, the age of the oldest unanswered payment, and
+how many webhooks are waiting or were given up on.
+
 [The spec](docs/SPEC.md) explains each part, why it exists and what was left out.
 
 ## Known limits
