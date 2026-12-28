@@ -30,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
         properties = {
             "ledgerline.demo=true",
             "ledgerline.webhooks.allow-private=true",
+            "management.server.port=0",
             // Tests trigger background work themselves.
             "ledgerline.resolver.interval=1h",
             "ledgerline.webhooks.interval=1h"})

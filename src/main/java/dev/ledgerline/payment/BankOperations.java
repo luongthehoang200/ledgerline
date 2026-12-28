@@ -4,8 +4,11 @@ import dev.ledgerline.Ids;
 import dev.ledgerline.bank.Bank;
 import dev.ledgerline.bank.Bank.BankTimeoutException;
 import dev.ledgerline.bank.BankOperationKind;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,14 +48,22 @@ class BankOperations {
     /** Must be called with no transaction open, so a slow bank cannot tie up the database. */
     void askBank(PendingOperation operation, Consumer<Bank.Answer> whenAnswered) {
         Bank.Answer answer;
+        Timer.Sample time = Timer.start();
         try {
             answer = bank.execute(operation.request());
+            time.stop(bankCalls(operation, answer.approved() ? "approved" : "declined"));
         } catch (BankTimeoutException e) {
+            time.stop(bankCalls(operation, "no_answer"));
             // Not a failure: the money may have moved. The operation stays PENDING until we know.
             log.info("No answer from the bank for {}", operation.request().reference());
             return;
         }
         whenAnswered.accept(answer);
+    }
+
+    private Timer bankCalls(PendingOperation operation, String result) {
+        return Metrics.timer("ledgerline.bank.calls",
+                "kind", operation.request().kind().name().toLowerCase(Locale.ROOT), "result", result);
     }
 
     /** True only for the first caller, so one answer is never applied twice. */
