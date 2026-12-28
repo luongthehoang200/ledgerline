@@ -20,7 +20,7 @@ class StuckPaymentTest extends ApiTest {
 
     @Test
     void oldStuckPaymentsDoNotBlockNewerOnes() throws Exception {
-        allAtOnce(120, () -> confirm(create(5000), "pm_card_never_answers"));
+        payManyTimes(120, "pm_card_never_answers");
         String newer = create(5000);
         confirm(newer, "pm_card_reply_lost");
 
@@ -32,12 +32,19 @@ class StuckPaymentTest extends ApiTest {
 
     @Test
     void manyLostRepliesAreResolvedQuickly() throws Exception {
-        allAtOnce(100, () -> confirm(create(5000), "pm_card_reply_lost"));
+        payManyTimes(100, "pm_card_reply_lost");
         Instant start = Instant.now();
         resolver.resolve(Duration.ZERO);
         Duration took = Duration.between(start, Instant.now());
         assertThat(count("outcome = 'PENDING'")).isZero();
         assertThat(took).isLessThan(Duration.ofSeconds(4)); // one at a time takes about 10 seconds
+    }
+
+    /** 20 at a time, because the server's queue for new connections is limited. */
+    private void payManyTimes(int payments, String card) throws Exception {
+        for (int i = 0; i < payments; i += 20) {
+            allAtOnce(20, () -> confirm(create(5000), card));
+        }
     }
 
     private long count(String condition) {
