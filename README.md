@@ -2,7 +2,7 @@
 
 [![CI/CD](https://github.com/luongthehoang200/ledgerline/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/luongthehoang200/ledgerline/actions/workflows/ci-cd.yml)
 
-A small Stripe-inspired payments engine in Java, built to stay correct when things
+A small Stripe payments engine in Java, built to stay correct when things
 fail. AI agents can pay with it too, within limits their owner sets.
 
 It uses a fake bank and fake test cards. No real money moves.
