@@ -49,6 +49,19 @@ public class IdempotencyStore {
                 .optional();
     }
 
+    /**
+     * Marks this request's work as saved. Call it in the transaction that saves the
+     * work, after locking the payment.
+     *
+     * @return false if the work was already saved, by an earlier run that crashed
+     *     before it could answer. Always true without a key, when the id is null.
+     */
+    public boolean firstToSaveWork(String id) {
+        return id == null
+                || db.sql("UPDATE idempotency_keys SET work_saved = true WHERE id = ? AND NOT work_saved")
+                        .param(id).update() == 1;
+    }
+
     void finish(String id, int responseCode, String responseBody) {
         db.sql("UPDATE idempotency_keys SET response_code = ?, response_body = ? WHERE id = ? AND response_code IS NULL")
                 .params(responseCode, responseBody, id).update();

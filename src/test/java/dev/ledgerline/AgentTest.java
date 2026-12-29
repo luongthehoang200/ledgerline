@@ -167,8 +167,21 @@ class AgentTest extends ApiTest {
                 .body().path("proof").asString();
         db.sql("UPDATE paid_access SET resource = '/other' WHERE proof = ?").param(late).update();
         assertThat(report(late).error()).as("for something else").isEqualTo("invalid_proof");
-        db.sql("UPDATE paid_access SET resource = '/demo/report', expires_at = now() WHERE proof = ?").param(late).update();
+        db.sql("UPDATE paid_access SET resource = '/demo/report' WHERE proof = ?").param(late).update();
+        db.sql("UPDATE bank_operations SET settled_at = now() - interval '11 minutes' WHERE intent_id = "
+                + "(SELECT intent_id FROM paid_access WHERE proof = ?)").param(late).update();
         assertThat(report(late).error()).as("expired").isEqualTo("invalid_proof");
+    }
+
+    /** Ana may take an hour to approve. The proof must still work once the money is taken. */
+    @Test
+    void proofIsValidFromWhenThePaymentSucceeds() throws Exception {
+        String agent = "agt_test_ana";
+        String id = get("/demo/report").body().path("payment_intent").asString();
+        db.sql("UPDATE payment_intents SET created_at = now() - interval '1 hour' WHERE id = ?").param(id).update();
+
+        String proof = pay(agent, id).body().path("proof").asString();
+        assertThat(report(proof).code()).isEqualTo(200);
     }
 
     private interface Call {

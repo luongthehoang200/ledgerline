@@ -5,10 +5,12 @@ import dev.ledgerline.agent.AgentTokens;
 import dev.ledgerline.api.ApiException;
 import dev.ledgerline.bank.Bank;
 import dev.ledgerline.bank.BankOperationKind;
+import dev.ledgerline.idempotency.IdempotencyStore;
 import dev.ledgerline.ledger.Ledger;
 import dev.ledgerline.payment.PaymentIntent.CaptureMethod;
 import dev.ledgerline.webhook.Webhooks;
 import java.util.List;
+import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -32,15 +34,17 @@ public class PaymentService {
     private final Ledger ledger;
     private final Webhooks webhooks;
     private final AgentTokens agentTokens;
+    private final IdempotencyStore idempotency;
     private final TransactionTemplate tx;
 
     PaymentService(PaymentStore store, BankOperations operations, Ledger ledger, Webhooks webhooks,
-            AgentTokens agentTokens, TransactionTemplate tx) {
+            AgentTokens agentTokens, IdempotencyStore idempotency, TransactionTemplate tx) {
         this.store = store;
         this.operations = operations;
         this.ledger = ledger;
         this.webhooks = webhooks;
         this.agentTokens = agentTokens;
+        this.idempotency = idempotency;
         this.tx = tx;
     }
 
@@ -71,22 +75,20 @@ public class PaymentService {
         return store.page(merchantId, startingAfter, limit);
     }
 
-    public PaymentIntent confirm(String merchantId, String id, String paymentMethod) {
-        PendingOperation operation = tx.execute(status ->
-                beginCharge(ownedBy(merchantId, lock(id)), paymentMethod, null));
-        return finish(operation);
+    // The request id below is null without an Idempotency-Key. With one, a request that crashed after
+    // saving its work and is now running again reports the payment as it is, instead of acting twice.
+
+    public PaymentIntent confirm(String merchantId, String id, String paymentMethod, String requestId) {
+        return act(merchantId, id, requestId, intent -> beginCharge(intent, paymentMethod, null));
     }
 
-    public PaymentIntent capture(String merchantId, String id) {
-        return finish(tx.execute(status -> {
-            PaymentIntent intent = ownedBy(merchantId, lock(id));
-            return begin(intent, BankOperationKind.CAPTURE, intent.paymentMethod(), intent.agentTokenId());
-        }));
+    public PaymentIntent capture(String merchantId, String id, String requestId) {
+        return act(merchantId, id, requestId, intent ->
+                begin(intent, BankOperationKind.CAPTURE, intent.paymentMethod(), intent.agentTokenId()));
     }
 
-    public PaymentIntent cancel(String merchantId, String id) {
-        PendingOperation release = tx.execute(status -> {
-            PaymentIntent intent = ownedBy(merchantId, lock(id));
+    public PaymentIntent cancel(String merchantId, String id, String requestId) {
+        return act(merchantId, id, requestId, intent -> {
             if (intent.status() == PaymentStatus.REQUIRES_PAYMENT_METHOD
                     || intent.status() == PaymentStatus.REQUIRES_ACTION) {
                 store.update(id, PaymentStatus.CANCELED, intent.paymentMethod(), null, null);
@@ -96,7 +98,16 @@ public class PaymentService {
             // Money is already held, so the bank has to release it.
             return begin(intent, BankOperationKind.VOID, intent.paymentMethod(), intent.agentTokenId());
         });
-        return release == null ? get(id) : finish(release);
+    }
+
+    /** The action returns what to ask the bank, or null if there is nothing to ask. */
+    private PaymentIntent act(String merchantId, String id, String requestId,
+            Function<PaymentIntent, PendingOperation> action) {
+        PendingOperation operation = tx.execute(status -> {
+            PaymentIntent intent = ownedBy(merchantId, lock(id));
+            return idempotency.firstToSaveWork(requestId) ? action.apply(intent) : null;
+        });
+        return operation == null ? get(id) : finish(operation);
     }
 
     // --- Building blocks for callers that run their own transaction, such as agent payments ---

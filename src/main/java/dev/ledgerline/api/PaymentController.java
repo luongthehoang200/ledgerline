@@ -63,17 +63,19 @@ class PaymentController {
 
     @PostMapping("/{id}/confirm")
     PaymentIntent confirm(@RequestAttribute(MERCHANT_ID) String merchantId, @PathVariable String id,
-            @Valid @RequestBody ConfirmRequest body) {
-        return payments.confirm(merchantId, id, body.paymentMethod());
+            @RequestAttribute(required = false) String requestId, @Valid @RequestBody ConfirmRequest body) {
+        return payments.confirm(merchantId, id, body.paymentMethod(), requestId);
     }
 
     @PostMapping("/{id}/capture")
-    PaymentIntent capture(@RequestAttribute(MERCHANT_ID) String merchantId, @PathVariable String id) {
-        return payments.capture(merchantId, id);
+    PaymentIntent capture(@RequestAttribute(MERCHANT_ID) String merchantId, @PathVariable String id,
+            @RequestAttribute(required = false) String requestId) {
+        return payments.capture(merchantId, id, requestId);
     }
 
     @PostMapping("/{id}/cancel")
-    PaymentIntent cancel(@RequestAttribute(MERCHANT_ID) String merchantId, @PathVariable String id) {
-        return payments.cancel(merchantId, id);
+    PaymentIntent cancel(@RequestAttribute(MERCHANT_ID) String merchantId, @PathVariable String id,
+            @RequestAttribute(required = false) String requestId) {
+        return payments.cancel(merchantId, id, requestId);
     }
 }

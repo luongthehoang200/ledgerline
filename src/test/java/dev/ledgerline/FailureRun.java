@@ -149,10 +149,11 @@ class FailureRun {
 
     private String confirm(String id, String key, String card) throws Exception {
         long start = System.nanoTime();
-        send("POST", "/v1/payment_intents/" + id + "/confirm", SHOP_KEY, key,
+        Reply reply = send("POST", "/v1/payment_intents/" + id + "/confirm", SHOP_KEY, key,
                 "{\"payment_method\": \"" + card + "\"}");
+        assertThat(reply.code()).as("confirming %s, even after a crash: %s", key, reply.body()).isEqualTo(200);
         confirmMillis.add((System.nanoTime() - start) / 1_000_000);
-        // After a crash the reply may only say "already processed", so look the payment up.
+        // The bank may have answered since the reply was written, so look the payment up.
         return send("GET", "/v1/payment_intents/" + id, SHOP_KEY, null, "").text("status");
     }
 

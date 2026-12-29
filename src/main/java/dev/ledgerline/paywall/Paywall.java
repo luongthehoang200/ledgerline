@@ -30,9 +30,8 @@ public class Paywall {
     public PaymentIntent charge(String merchantId, String resource, long amount) {
         PaymentIntent intent = payments.create(merchantId, amount, "usd", CaptureMethod.AUTOMATIC, null);
         db.sql("""
-                INSERT INTO paid_access (intent_id, resource, proof, expires_at)
-                VALUES (?, ?, ?, now() + make_interval(secs => ?))""")
-                .params(intent.id(), resource, Ids.next("proof"), VALID_FOR.toSeconds()).update();
+                INSERT INTO paid_access (intent_id, resource, proof) VALUES (?, ?, ?)""")
+                .params(intent.id(), resource, Ids.next("proof")).update();
         return intent;
     }
 
@@ -45,12 +44,16 @@ public class Paywall {
                 .param(intent.id()).query(String.class).optional();
     }
 
-    /** One statement checks and uses up the proof, so it cannot be used twice at once. */
+    /**
+     * One statement checks and uses up the proof, so it cannot be used twice at once.
+     * Its time runs from the payment, because the owner may take a while to approve.
+     */
     public boolean redeem(String resource, String proof) {
         return db.sql("""
-                UPDATE paid_access a SET used_at = now() FROM payment_intents i
-                WHERE i.id = a.intent_id AND i.status = 'SUCCEEDED'
-                  AND a.proof = ? AND a.resource = ? AND a.used_at IS NULL AND a.expires_at > now()""")
-                .params(proof, resource).update() == 1;
+                UPDATE paid_access a SET used_at = now() FROM bank_operations o
+                WHERE o.intent_id = a.intent_id AND o.kind = 'SALE' AND o.outcome = 'APPROVED'
+                  AND o.settled_at > now() - make_interval(secs => ?)
+                  AND a.proof = ? AND a.resource = ? AND a.used_at IS NULL""")
+                .params(VALID_FOR.toSeconds(), proof, resource).update() == 1;
     }
 }
