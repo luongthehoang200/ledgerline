@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.ledgerline.idempotency.IdempotencyStore;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class IdempotencyTest extends ApiTest {
@@ -60,6 +62,54 @@ class IdempotencyTest extends ApiTest {
         assertThat(paymentCount()).isEqualTo(1);
     }
 
+    /** A crash can come before or after the bank answers. Either way the retry must report the payment, not an error. */
+    @ParameterizedTest
+    @CsvSource({"pm_card_ok, SUCCEEDED", "pm_card_reply_lost, PROCESSING", "pm_card_declined, REQUIRES_PAYMENT_METHOD"})
+    void crashedConfirmReportsThePaymentAndChargesOnce(String card, String status) throws Exception {
+        String id = create(5000);
+        String body = "{\"payment_method\": \"" + card + "\"}";
+        postWithKey("pay-1", "/" + id + "/confirm", body);
+        pretendItCrashed();
+
+        Reply retry = postWithKey("pay-1", "/" + id + "/confirm", body);
+        assertThat(retry.code()).isEqualTo(200);
+        assertThat(retry.status()).isEqualTo(status);
+        assertThat(bankOperations(id)).containsExactly("SALE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"capture, SUCCEEDED, CAPTURE", "cancel, CANCELED, VOID"})
+    void crashedCaptureOrCancelReportsThePayment(String action, String status, String operation) throws Exception {
+        String id = create("MANUAL");
+        confirm(id, "pm_card_ok");
+        postWithKey("finish-1", "/" + id + "/" + action, "");
+        pretendItCrashed();
+
+        Reply retry = postWithKey("finish-1", "/" + id + "/" + action, "");
+        assertThat(retry.code()).isEqualTo(200);
+        assertThat(retry.status()).isEqualTo(status);
+        assertThat(bankOperations(id)).containsExactlyInAnyOrder("AUTHORIZE", operation);
+    }
+
+    @Test
+    void crashedCancelWithNothingHeldReportsThePayment() throws Exception {
+        String id = create(5000);
+        postWithKey("cancel-1", "/" + id + "/cancel", "");
+        pretendItCrashed();
+
+        Reply retry = postWithKey("cancel-1", "/" + id + "/cancel", "");
+        assertThat(retry.code()).isEqualTo(200);
+        assertThat(retry.status()).isEqualTo("CANCELED");
+    }
+
+    @Test
+    void aDifferentRequestForAPaidPaymentIsStillRefused() throws Exception {
+        String id = paid(5000);
+        assertThat(postWithKey("pay-2", "/" + id + "/confirm", "{\"payment_method\": \"pm_card_ok\"}").error())
+                .isEqualTo("invalid_status");
+        assertThat(postWithKey("cancel-2", "/" + id + "/cancel", "").error()).isEqualTo("invalid_status");
+    }
+
     @Test
     void keyCanBeUsedAgainAfterADay() throws Exception {
         String id = id(postWithKey("order-1", "", BOOK));
@@ -91,6 +141,12 @@ class IdempotencyTest extends ApiTest {
     private int paymentCount() {
         return db.sql("SELECT count(*) FROM payment_intents WHERE merchant_id = ?")
                 .param(merchantId).query(Integer.class).single();
+    }
+
+    /** As if the app died after doing the work but before saving its response, over a minute ago. */
+    private void pretendItCrashed() {
+        db.sql("UPDATE idempotency_keys SET response_code = NULL WHERE merchant_id = ?").param(merchantId).update();
+        pretendKeyIsOlder("61 seconds");
     }
 
     private void pretendKeyIsOlder(String age) {

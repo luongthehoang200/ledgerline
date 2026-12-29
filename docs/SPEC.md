@@ -86,6 +86,10 @@ second would let both through.
 over the key. Payments and refunds also store the key that created them, so taking
 over finds the existing one instead of creating a second.
 
+Confirm, capture and cancel mark the key in the same transaction that saves their
+work. If the key is already marked, taking over returns the payment as it is now
+instead of acting again.
+
 **Done when:** 50 simultaneous identical requests create one payment and one
 charge, and a test covers every row above.
 
@@ -193,7 +197,8 @@ Agent:   GET /demo/report, with proof of payment
 Server:  200 OK, with the report and a receipt
 ```
 
-The proof works once, for that report only, and expires.
+The proof works once, for that report only, and expires 10 minutes after the payment
+succeeds.
 
 This follows the general flow of the Machine Payments Protocol, not its exact
 message format. A 50-cent sale loses 31 cents to the fee in step 3, so a real
