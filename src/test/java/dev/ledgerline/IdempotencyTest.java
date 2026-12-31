@@ -26,14 +26,15 @@ class IdempotencyTest extends ApiTest {
 
     @Test
     void fiftySimultaneousRequestsCreateOnePaymentAndOneCharge() throws Exception {
+        // A 409 is allowed but not required: if the first request finishes quickly, the rest get copies of its reply.
         List<Reply> creates = allAtOnce(50, () -> postWithKey("order-1", "", BOOK));
-        assertThat(creates).extracting(Reply::code).contains(201).containsOnly(201, 409);
+        assertThat(creates).extracting(Reply::code).contains(201).isSubsetOf(201, 409);
         assertThat(paymentCount()).isEqualTo(1);
 
         String id = id(postWithKey("order-1", "", BOOK));
         String card = "{\"payment_method\": \"pm_card_ok\"}";
         List<Reply> confirms = allAtOnce(50, () -> postWithKey("pay-1", "/" + id + "/confirm", card));
-        assertThat(confirms).extracting(Reply::code).contains(200).containsOnly(200, 409);
+        assertThat(confirms).extracting(Reply::code).contains(200).isSubsetOf(200, 409);
         assertThat(bankOperations(id)).containsExactly("SALE");
 
         assertThat(postWithKey("pay-1", "/" + id + "/confirm", card).status()).isEqualTo("SUCCEEDED");
