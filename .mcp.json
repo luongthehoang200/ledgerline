@@ -3,7 +3,7 @@
     "ledgerline": {
       "command": "node",
       "args": ["mcp/server.mjs"],
-      "env": { "LEDGERLINE_URL": "http://localhost:8080", "LEDGERLINE_AGENT_TOKEN": "agt_test_ana" }
+      "env": { "LEDGERLINE_URL": "http://127.0.0.1:8080", "LEDGERLINE_AGENT_TOKEN": "agt_test_ana" }
     }
   }
 }

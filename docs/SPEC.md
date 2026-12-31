@@ -24,8 +24,9 @@ The examples use three people: **Ana** buys, **Ben** owns a bookshop, and
 | 7 | Failure test and reconciliation | Thousands of payments under failure, books balanced | Done |
 | 8 | Dashboard and demo | One page showing all of it | Done |
 
-One thing has not been tried yet: a real assistant buying something through MCP. So
-far a test program uses the same tools.
+A real assistant (Claude Opus 5.6) has also bought from Ben's shop through MCP. It paid
+for a $10 book, waited for Ana's approval on a $45 box set, and did not pay a shop its
+token does not cover.
 
 ## What is current, and what we do with it
 
